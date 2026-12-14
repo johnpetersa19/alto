@@ -917,12 +917,12 @@ export class SyncFolder {
       verifies: Extract<PlanAction, { type: 'verify' }>[];
       copies: Extract<PlanAction, { type: 'copy' }>[];
     };
-    const MAX_BUFFERED_DIRS = 2;
+    const MAX_BUFFERED_DIRS = 6;
     const buffer: DirWork[] = [];
     let producerDone = false;
     let producerError: unknown = null;
     let wakeProducer: (() => void) | null = null;
-    let wakeConsumer: (() => void) | null = null;
+    const wakeConsumers: Array<() => void> = [];
 
     const notifyProducer = () => {
       const fn = wakeProducer;
@@ -930,9 +930,7 @@ export class SyncFolder {
       fn?.();
     };
     const notifyConsumer = () => {
-      const fn = wakeConsumer;
-      wakeConsumer = null;
-      fn?.();
+      while (wakeConsumers.length > 0) wakeConsumers.shift()!();
     };
     const onAbortWake = () => {
       notifyProducer();
@@ -1115,11 +1113,11 @@ export class SyncFolder {
       }
     })();
 
-    const consumer = (async () => {
+    const runConsumer = async () => {
       while (!signal.aborted) {
         while (buffer.length === 0 && !producerDone && !signal.aborted) {
           await new Promise<void>((r) => {
-            wakeConsumer = r;
+            wakeConsumers.push(r);
           });
         }
         if (signal.aborted) break;
@@ -1216,6 +1214,10 @@ export class SyncFolder {
                   progress.bytesDone = Math.max(progress.bytesDone, completedBytes);
                   uploadedBatch.push({ path: a.path, source: a.source });
                   await recordAsync(a.path, baselineEntry(a.source, a.source));
+                } else if (a.from === 'local' && a.expectedTarget === null) {
+                  completedBytes += Math.max(0, a.source.size);
+                  progress.bytesDone = Math.max(progress.bytesDone, completedBytes);
+                  await recordAsync(a.path, baselineEntry(a.source, a.source));
                 } else {
                   const after = await this.statSide(target, a.path);
                   if (!after) throw new Error("The copied file couldn't be found afterwards.");
@@ -1263,10 +1265,12 @@ export class SyncFolder {
           await saveCheckpoints(this.id, [{ dirPath: work.dirPath, status: 'done', updatedAt: Date.now() }]);
         }
       }
-    })();
+    };
+    const dirWorkers = Math.min(4, Math.max(1, concurrency));
+    const consumers = Promise.all(Array.from({ length: dirWorkers }, () => runConsumer()));
 
     try {
-      await Promise.all([producer, consumer]);
+      await Promise.all([producer, consumers]);
       if (producerError) throw producerError;
       this.checkCancelled();
       this.lastScanDurationMs = Date.now() - scanStarted;
@@ -2073,12 +2077,24 @@ export function createEtaEstimator() {
 
       const remainingBytes = Math.max(0, bytesTotal - bytesDone);
       const remainingItems = Math.max(0, itemsTotal - itemsDone);
-      const bytesEta = remainingBytes > 0 && effectiveBandwidth > 0 ? remainingBytes / effectiveBandwidth : 0;
-      const filesEta = remainingItems > 0 && secPerFile > 0 ? remainingItems * secPerFile : 0;
-      let rawEta = bytesEta + filesEta;
+      const tinyOnlySoFar = bandwidthEma === null && bytesDone < 1_048_576 && remainingBytes > 100 * 1_048_576;
+      let rawEta = 0;
 
-      if (rawEta <= 0 && remainingItems > 0 && windowItemsPerSec > 0) {
-        rawEta = remainingItems / windowItemsPerSec;
+      if (tinyOnlySoFar) {
+        const sessionItemsPerSec = sessionElapsed >= 10 && itemsDone >= 5 ? itemsDone / sessionElapsed : 0;
+        const itemRate =
+          sessionItemsPerSec > 0 && windowItemsPerSec > 0
+            ? sessionItemsPerSec * 0.7 + windowItemsPerSec * 0.3
+            : sessionItemsPerSec || windowItemsPerSec;
+        if (remainingItems > 0 && itemRate > 0) rawEta = remainingItems / itemRate;
+      } else {
+        const bytesEta = remainingBytes > 0 && effectiveBandwidth > 0 ? remainingBytes / effectiveBandwidth : 0;
+        const filesEta = remainingItems > 0 && secPerFile > 0 ? remainingItems * secPerFile : 0;
+        rawEta = bytesEta + filesEta;
+
+        if (rawEta <= 0 && remainingItems > 0 && windowItemsPerSec > 0) {
+          rawEta = remainingItems / windowItemsPerSec;
+        }
       }
 
       if (rawEta >= 1 && Number.isFinite(rawEta)) {
