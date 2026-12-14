@@ -129,6 +129,8 @@ export class RcloneDaemon {
       '--drive-chunk-size=8M',
       '--drive-pacer-min-sleep=200ms',
       '--drive-pacer-burst=10',
+      '--tpslimit=4',
+      '--tpslimit-burst=4',
       '--onedrive-chunk-size=20M',
       ...(options.cacheDir ? [`--cache-dir=${options.cacheDir}`] : []),
       ...(options.extraArgs ?? []),
