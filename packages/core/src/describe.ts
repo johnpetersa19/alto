@@ -77,21 +77,26 @@ export function folderStatusText(folder: FolderView, locale: Locale = DEFAULT_LO
 export function formatEta(seconds: number, locale: Locale = DEFAULT_LOCALE): string {
   if (seconds < 60) return t(locale, 'time.lessThanMinute');
   if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
-  if (seconds < 86400) {
-    const h = Math.floor(seconds / 3600);
-    const m = Math.round((seconds % 3600) / 60);
-    return m > 0 && m < 60 ? `${h} h ${m} min` : `${h} h`;
+  if (seconds < 4 * 3600) {
+    const totalMin = Math.round(seconds / 300) * 5;
+    const h = Math.floor(totalMin / 60);
+    const m = totalMin % 60;
+    return m > 0 ? `${h} h ${m} min` : `${h} h`;
   }
-  const d = Math.floor(seconds / 86400);
-  const h = Math.round((seconds % 86400) / 3600);
-  return h > 0 && h < 24 ? `${d} d ${h} h` : `${d} d`;
+  if (seconds < 86400) return `~${Math.round(seconds / 3600)} h`;
+  if (seconds < 3 * 86400) {
+    const d = Math.floor(seconds / 86400);
+    const h = Math.round((seconds % 86400) / 3600);
+    return h > 0 && h < 24 ? `~${d} d ${h} h` : `~${d} d`;
+  }
+  return `~${Math.round(seconds / 86400)} d`;
 }
 
 function formatClockTime(ms: number, locale: Locale): string {
   return new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(new Date(ms));
 }
 
-/** "15.7 MB of 65.0 MB · 3.8 MB/s · Started 09:03 · 12 min left (~09:15)", when sizes are known. */
+/** "15.7 MB of 65.0 MB · 3.8 MB/s\nStarted 09:03 · 12 min left", when sizes are known. */
 export function progressBytesText(progress: FolderProgress, locale: Locale = DEFAULT_LOCALE): string | null {
   if (progress.bytesTotal <= 0) return null;
   const done = formatBytes(progress.bytesDone);
@@ -100,9 +105,8 @@ export function progressBytesText(progress: FolderProgress, locale: Locale = DEF
   const started = progress.startedAt ? t(locale, 'progress.started', { time: formatClockTime(progress.startedAt, locale) }) : null;
   const eta =
     progress.etaSeconds != null && progress.etaSeconds > 0
-      ? t(locale, 'progress.etaWithClock', {
+      ? t(locale, 'progress.eta', {
           time: formatEta(progress.etaSeconds, locale),
-          finish: formatClockTime(Date.now() + progress.etaSeconds * 1000, locale),
         })
       : null;
 

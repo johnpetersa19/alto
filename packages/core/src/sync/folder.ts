@@ -800,8 +800,7 @@ export class SyncFolder {
     };
 
     let completedBytes = 0;
-    let smoothedEta: number | null = null;
-    const samples: Array<{ at: number; bytes: number; done: number }> = [];
+    const etaEstimator = createEtaEstimator();
     const pollStats = () => {
       if (progress.total === 0) return;
       void this.deps.rclone
@@ -809,42 +808,23 @@ export class SyncFolder {
         .then((stats) => {
           const now = Date.now();
           const bytesDone = Math.max(completedBytes, Math.min(stats.bytes, progress.bytesTotal || stats.bytes));
-          samples.push({ at: now, bytes: bytesDone, done: progress.done });
-          while (samples.length > 1 && now - samples[0]!.at > 60_000) samples.shift();
-
-          const first = samples[0]!;
-          const elapsed = (now - first.at) / 1000;
-          const windowBytesPerSec = elapsed >= 3 ? Math.max(0, (bytesDone - first.bytes) / elapsed) : 0;
-          const windowItemsPerSec = elapsed >= 3 ? Math.max(0, (progress.done - first.done) / elapsed) : 0;
-
           const activeSpeed = (stats.transferring ?? []).reduce(
             (sum, item) => sum + (item.speed || item.speedAvg || 0),
             0,
           );
-          progress.speed = activeSpeed > 0 ? activeSpeed : stats.speed > 0 ? stats.speed : windowBytesPerSec;
+          const { speed, etaSeconds } = etaEstimator.update({
+            now,
+            startedAt: progress.startedAt ?? now,
+            bytesDone,
+            bytesTotal: progress.bytesTotal,
+            itemsDone: progress.done,
+            itemsTotal: progress.total,
+            activeSpeed,
+            statsSpeed: stats.speed,
+          });
+          progress.speed = speed;
           progress.bytesDone = bytesDone;
-
-          const sessionElapsed = (now - (progress.startedAt ?? now)) / 1000;
-          const sessionBytesPerSec = sessionElapsed >= 10 && bytesDone > 0 ? bytesDone / sessionElapsed : 0;
-          const blendedSpeed =
-            sessionBytesPerSec > 0 && windowBytesPerSec > 0
-              ? sessionBytesPerSec * 0.6 + windowBytesPerSec * 0.4
-              : sessionBytesPerSec || windowBytesPerSec || progress.speed;
-
-          const remainingBytes = Math.max(0, progress.bytesTotal - bytesDone);
-          const remainingItems = Math.max(0, progress.total - progress.done);
-          const rawEta =
-            remainingBytes > 0 && blendedSpeed > 0
-              ? remainingBytes / blendedSpeed
-              : remainingItems > 0 && windowItemsPerSec > 0
-                ? remainingItems / windowItemsPerSec
-                : 0;
-          if (rawEta >= 1 && Number.isFinite(rawEta)) {
-            smoothedEta = smoothedEta === null ? rawEta : smoothedEta * 0.85 + rawEta * 0.15;
-            progress.etaSeconds = Math.round(smoothedEta);
-          } else {
-            progress.etaSeconds = null;
-          }
+          progress.etaSeconds = etaSeconds;
           publish();
         })
         .catch(() => {});
@@ -1390,50 +1370,30 @@ export class SyncFolder {
     publish();
 
     let completedBytes = 0;
-    let smoothedEta: number | null = null;
-    const samples: Array<{ at: number; bytes: number; done: number }> = [];
+    const etaEstimator = createEtaEstimator();
     const pollStats = () => {
       void this.deps.rclone
         .stats(group)
         .then((stats) => {
           const now = Date.now();
           const bytesDone = Math.max(completedBytes, Math.min(stats.bytes, progress.bytesTotal || stats.bytes));
-          samples.push({ at: now, bytes: bytesDone, done: progress.done });
-          while (samples.length > 1 && now - samples[0]!.at > 60_000) samples.shift();
-
-          const first = samples[0]!;
-          const elapsed = (now - first.at) / 1000;
-          const windowBytesPerSec = elapsed >= 3 ? Math.max(0, (bytesDone - first.bytes) / elapsed) : 0;
-          const windowItemsPerSec = elapsed >= 3 ? Math.max(0, (progress.done - first.done) / elapsed) : 0;
-
           const activeSpeed = (stats.transferring ?? []).reduce(
             (sum, item) => sum + (item.speed || item.speedAvg || 0),
             0,
           );
-          progress.speed = activeSpeed > 0 ? activeSpeed : stats.speed > 0 ? stats.speed : windowBytesPerSec;
+          const { speed, etaSeconds } = etaEstimator.update({
+            now,
+            startedAt: progress.startedAt ?? now,
+            bytesDone,
+            bytesTotal: progress.bytesTotal,
+            itemsDone: progress.done,
+            itemsTotal: progress.total,
+            activeSpeed,
+            statsSpeed: stats.speed,
+          });
+          progress.speed = speed;
           progress.bytesDone = bytesDone;
-
-          const sessionElapsed = (now - (progress.startedAt ?? now)) / 1000;
-          const sessionBytesPerSec = sessionElapsed >= 10 && bytesDone > 0 ? bytesDone / sessionElapsed : 0;
-          const blendedSpeed =
-            sessionBytesPerSec > 0 && windowBytesPerSec > 0
-              ? sessionBytesPerSec * 0.6 + windowBytesPerSec * 0.4
-              : sessionBytesPerSec || windowBytesPerSec || progress.speed;
-
-          const remainingBytes = Math.max(0, progress.bytesTotal - bytesDone);
-          const remainingItems = Math.max(0, progress.total - progress.done);
-          const rawEta =
-            remainingBytes > 0 && blendedSpeed > 0
-              ? remainingBytes / blendedSpeed
-              : remainingItems > 0 && windowItemsPerSec > 0
-                ? remainingItems / windowItemsPerSec
-                : 0;
-          if (rawEta >= 1 && Number.isFinite(rawEta)) {
-            smoothedEta = smoothedEta === null ? rawEta : smoothedEta * 0.85 + rawEta * 0.15;
-            progress.etaSeconds = Math.round(smoothedEta);
-          } else {
-            progress.etaSeconds = null;
-          }
+          progress.etaSeconds = etaSeconds;
           publish();
         })
         .catch(() => {});
@@ -1921,4 +1881,90 @@ export function interleaveCopies<T extends { source: { size: number } }>(copies:
     }
   }
   return out;
+}
+
+/**
+ * Two-factor ETA estimator combining learned network bandwidth (for bytes) and
+ * per-file API/request overhead (for item count), so tiny-file batches do not
+ * extrapolate to absurdly long times for remaining GBs and large files do not
+ * hide remaining item overhead.
+ */
+export function createEtaEstimator() {
+  const samples: Array<{ at: number; bytes: number; done: number }> = [];
+  let bandwidthEma: number | null = null;
+  let smoothedEta: number | null = null;
+  let lastBytes = 0;
+  let lastAt = 0;
+
+  return {
+    update(input: {
+      now: number;
+      startedAt: number;
+      bytesDone: number;
+      bytesTotal: number;
+      itemsDone: number;
+      itemsTotal: number;
+      activeSpeed: number;
+      statsSpeed: number;
+    }): { speed: number; etaSeconds: number | null } {
+      const { now, startedAt, bytesDone, bytesTotal, itemsDone, itemsTotal, activeSpeed, statsSpeed } = input;
+      samples.push({ at: now, bytes: bytesDone, done: itemsDone });
+      while (samples.length > 1 && now - samples[0]!.at > 60_000) samples.shift();
+
+      const first = samples[0]!;
+      const elapsed = (now - first.at) / 1000;
+      const windowBytes = Math.max(0, bytesDone - first.bytes);
+      const windowItems = Math.max(0, itemsDone - first.done);
+      const windowBytesPerSec = elapsed >= 3 ? windowBytes / elapsed : 0;
+      const windowItemsPerSec = elapsed >= 3 ? windowItems / elapsed : 0;
+
+      const speed = activeSpeed > 0 ? activeSpeed : statsSpeed > 0 ? statsSpeed : windowBytesPerSec;
+
+      const dt = lastAt > 0 ? (now - lastAt) / 1000 : 0;
+      const deltaBytes = dt > 0 ? Math.max(0, bytesDone - lastBytes) : 0;
+      const tickRate = dt >= 0.5 ? deltaBytes / dt : 0;
+      lastBytes = bytesDone;
+      lastAt = now;
+
+      // Learn true network throughput only from meaningful data transfers so
+      // thousands of tiny files don't pull the bandwidth estimate down.
+      if (activeSpeed >= 256 * 1024 || tickRate >= 512 * 1024) {
+        const bwSample = Math.max(activeSpeed, tickRate);
+        bandwidthEma = bandwidthEma === null ? bwSample : bandwidthEma * 0.85 + bwSample * 0.15;
+      }
+
+      const sessionElapsed = (now - startedAt) / 1000;
+      const sessionBytesPerSec = sessionElapsed >= 5 && bytesDone > 0 ? bytesDone / sessionElapsed : 0;
+      const effectiveBandwidth = bandwidthEma ?? (sessionBytesPerSec || windowBytesPerSec || speed);
+
+      const sessionSecPerFile =
+        sessionElapsed >= 10 && itemsDone >= 5
+          ? Math.max(0, sessionElapsed - (effectiveBandwidth > 0 ? bytesDone / effectiveBandwidth : 0)) / itemsDone
+          : 0;
+      const windowSecPerFile =
+        elapsed >= 10 && windowItems >= 3
+          ? Math.max(0, elapsed - (effectiveBandwidth > 0 ? windowBytes / effectiveBandwidth : 0)) / windowItems
+          : 0;
+      const secPerFile =
+        sessionSecPerFile > 0 && windowSecPerFile > 0
+          ? sessionSecPerFile * 0.7 + windowSecPerFile * 0.3
+          : sessionSecPerFile || windowSecPerFile;
+
+      const remainingBytes = Math.max(0, bytesTotal - bytesDone);
+      const remainingItems = Math.max(0, itemsTotal - itemsDone);
+      const bytesEta = remainingBytes > 0 && effectiveBandwidth > 0 ? remainingBytes / effectiveBandwidth : 0;
+      const filesEta = remainingItems > 0 && secPerFile > 0 ? remainingItems * secPerFile : 0;
+      let rawEta = bytesEta + filesEta;
+
+      if (rawEta <= 0 && remainingItems > 0 && windowItemsPerSec > 0) {
+        rawEta = remainingItems / windowItemsPerSec;
+      }
+
+      if (rawEta >= 1 && Number.isFinite(rawEta)) {
+        smoothedEta = smoothedEta === null ? rawEta : smoothedEta * 0.9 + rawEta * 0.1;
+        return { speed, etaSeconds: Math.round(smoothedEta) };
+      }
+      return { speed, etaSeconds: null };
+    },
+  };
 }
