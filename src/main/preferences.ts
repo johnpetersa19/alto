@@ -29,22 +29,26 @@ export function clampTransferConcurrency(value: unknown): number {
 }
 
 const file = () => path.join(configDir(), 'preferences.json');
+let cachedPrefs: Preferences | null = null;
 
 export function loadPreferences(): Preferences {
+  if (cachedPrefs) return { ...cachedPrefs };
   try {
     const parsed = JSON.parse(readFileSync(file(), 'utf8')) as Partial<Preferences>;
-    return {
+    cachedPrefs = {
       backgroundNoticeShown: Boolean(parsed.backgroundNoticeShown),
       language: isLanguagePreference(parsed.language) ? parsed.language : 'system',
       folderConcurrency: clampFolderConcurrency(parsed.folderConcurrency),
       transferConcurrency: clampTransferConcurrency(parsed.transferConcurrency),
     };
   } catch {
-    return { backgroundNoticeShown: false, language: 'system', folderConcurrency: 2, transferConcurrency: 6 };
+    cachedPrefs = { backgroundNoticeShown: false, language: 'system', folderConcurrency: 2, transferConcurrency: 6 };
   }
+  return { ...cachedPrefs };
 }
 
 export function savePreferences(prefs: Preferences): void {
+  cachedPrefs = { ...prefs };
   mkdirSync(configDir(), { recursive: true });
   writeFileSync(file(), JSON.stringify(prefs, null, 2));
 }
