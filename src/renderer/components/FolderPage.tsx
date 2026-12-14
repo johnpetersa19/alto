@@ -166,12 +166,27 @@ function StatusGroup({ folder }: { folder: FolderView }) {
   const progress =
     runtime.phase === 'syncing' && runtime.progress && runtime.progress.total > 0 ? runtime.progress : null;
   const failed = runtime.phase === 'offline' || runtime.phase === 'error';
+  const checkingDetailText = (() => {
+    if (!checking) return null;
+    const cd = runtime.checkingDetail;
+    const count = cd?.count !== undefined ? cd.count.toLocaleString(locale) : '';
+    switch (cd?.stage) {
+      case 'local-done':
+        return t('status.checkingLocalDone', { count });
+      case 'remote-done':
+        return t('status.checkingRemoteDone', { count });
+      case 'comparing':
+        return t('status.checkingComparing', { count });
+      default:
+        return t('status.checkingDetail');
+    }
+  })();
   const detail = failed
     ? runtime.message
     : progress
       ? progressBytesText(progress, locale)
       : checking
-        ? t('status.checkingDetail')
+        ? checkingDetailText
         : runtime.lastCheckedAt !== null
           ? lastCheckedText(runtime.lastCheckedAt, now, locale)
           : null;
@@ -182,7 +197,7 @@ function StatusGroup({ folder }: { folder: FolderView }) {
         title={folderStatusText(folder, locale)}
         titleLines={1}
         subtitle={detail ?? undefined}
-        subtitleLines={failed ? 3 : 1}
+        subtitleLines={failed ? 3 : 2}
         prefixWidget={<FolderStatusIcon folder={folder} />}
         suffixWidget={
           progress ? (

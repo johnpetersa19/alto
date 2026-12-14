@@ -18,10 +18,14 @@ export const fr: Messages = {
   // Time
   'time.justNow': 'à l’instant',
   'time.lastChecked': 'Dernière vérification {time}',
+  'time.lessThanMinute': 'moins de 1 min',
 
   // Folder / sync status
   'status.checking': 'Recherche de modifications…',
   'status.checkingDetail': 'Analyse des fichiers locaux et distants…',
+  'status.checkingLocalDone': 'Local prêt ({count} éléments). En attente du serveur…',
+  'status.checkingRemoteDone': 'Serveur prêt ({count} éléments). Analyse des fichiers locaux…',
+  'status.checkingComparing': 'Comparaison de {count} éléments…',
   'status.syncing': 'Synchronisation…',
   'status.syncingItems': 'Synchronisation de {count} éléments…',
   'status.offline': 'Impossible de se connecter au serveur. Nouvelle tentative…',
@@ -49,6 +53,11 @@ export const fr: Messages = {
   // Progress
   'progress.bytes': '{done} sur {total}',
   'progress.bytesWithSpeed': '{done} sur {total} · {speed}/s',
+  'progress.bytesWithEta': '{done} sur {total} · {eta}',
+  'progress.bytesWithSpeedEta': '{done} sur {total} · {speed}/s · {eta}',
+  'progress.eta': '{time} restant',
+  'progress.etaWithClock': '{time} restant (~{finish})',
+  'progress.started': 'Début {time}',
   'progress.count.one': '{done} sur {total} élément',
   'progress.count.many': '{done} sur {total} éléments',
 

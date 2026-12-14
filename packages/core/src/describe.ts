@@ -74,21 +74,55 @@ export function folderStatusText(folder: FolderView, locale: Locale = DEFAULT_LO
   }
 }
 
-/** "15.7 MB of 65.0 MB · 3.8 MB/s", when the sizes of what's transferred are known. */
+export function formatEta(seconds: number, locale: Locale = DEFAULT_LOCALE): string {
+  if (seconds < 60) return t(locale, 'time.lessThanMinute');
+  if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
+  if (seconds < 86400) {
+    const h = Math.floor(seconds / 3600);
+    const m = Math.round((seconds % 3600) / 60);
+    return m > 0 && m < 60 ? `${h} h ${m} min` : `${h} h`;
+  }
+  const d = Math.floor(seconds / 86400);
+  const h = Math.round((seconds % 86400) / 3600);
+  return h > 0 && h < 24 ? `${d} d ${h} h` : `${d} d`;
+}
+
+function formatClockTime(ms: number, locale: Locale): string {
+  return new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(new Date(ms));
+}
+
+/** "15.7 MB of 65.0 MB · 3.8 MB/s · Started 09:03 · 12 min left (~09:15)", when sizes are known. */
 export function progressBytesText(progress: FolderProgress, locale: Locale = DEFAULT_LOCALE): string | null {
   if (progress.bytesTotal <= 0) return null;
   const done = formatBytes(progress.bytesDone);
   const total = formatBytes(progress.bytesTotal);
-  return progress.speed > 0
-    ? t(locale, 'progress.bytesWithSpeed', { done, total, speed: formatBytes(progress.speed) })
-    : t(locale, 'progress.bytes', { done, total });
+  const hasSpeed = progress.speed > 0;
+  const started = progress.startedAt ? t(locale, 'progress.started', { time: formatClockTime(progress.startedAt, locale) }) : null;
+  const eta =
+    progress.etaSeconds != null && progress.etaSeconds > 0
+      ? t(locale, 'progress.etaWithClock', {
+          time: formatEta(progress.etaSeconds, locale),
+          finish: formatClockTime(Date.now() + progress.etaSeconds * 1000, locale),
+        })
+      : null;
+
+  const line1 = [
+    t(locale, 'progress.bytes', { done, total }),
+    hasSpeed ? `${formatBytes(progress.speed)}/s` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const line2 = [started, eta].filter(Boolean).join(' · ');
+  return line2 ? `${line1}\n${line2}` : line1;
 }
 
 /** "4 of 6 items" done. */
 export function progressCountText(progress: FolderProgress, locale: Locale = DEFAULT_LOCALE): string {
-  return t(locale, progress.total === 1 ? 'progress.count.one' : 'progress.count.many', {
-    done: progress.done,
-    total: progress.total,
+  const doneStr = progress.done.toLocaleString(locale);
+  const totalStr = `${progress.total.toLocaleString(locale)}${progress.discovering ? '+' : ''}`;
+  return t(locale, progress.total === 1 && !progress.discovering ? 'progress.count.one' : 'progress.count.many', {
+    done: doneStr,
+    total: totalStr,
   });
 }
 

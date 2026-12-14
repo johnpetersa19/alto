@@ -16,10 +16,14 @@ export const en = {
   // Time
   'time.justNow': 'just now',
   'time.lastChecked': 'Last checked {time}',
+  'time.lessThanMinute': 'under 1 min',
 
   // Folder / sync status (describe.ts)
   'status.checking': 'Checking for changes…',
   'status.checkingDetail': 'Scanning local and remote files…',
+  'status.checkingLocalDone': 'Local ready ({count} items). Waiting for server…',
+  'status.checkingRemoteDone': 'Server ready ({count} items). Scanning local files…',
+  'status.checkingComparing': 'Comparing {count} items…',
   'status.syncing': 'Syncing…',
   'status.syncingItems': 'Syncing {count} items…',
   'status.offline': 'Unable to connect to the server. Retrying…',
@@ -47,6 +51,11 @@ export const en = {
   // Progress (describe.ts)
   'progress.bytes': '{done} of {total}',
   'progress.bytesWithSpeed': '{done} of {total} · {speed}/s',
+  'progress.bytesWithEta': '{done} of {total} · {eta}',
+  'progress.bytesWithSpeedEta': '{done} of {total} · {speed}/s · {eta}',
+  'progress.eta': '{time} left',
+  'progress.etaWithClock': '{time} left (~{finish})',
+  'progress.started': 'Started {time}',
   'progress.count.one': '{done} of {total} item',
   'progress.count.many': '{done} of {total} items',
 

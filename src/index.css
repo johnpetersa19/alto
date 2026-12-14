@@ -42,6 +42,20 @@ body,
   min-height: 16px;
 }
 
+/* Match window control glyphs (_, □, ×) to the visual size of other headerbar icons
+   while keeping the 24px circular button size unchanged. */
+.gtk-windowcontrols > .gtk-button > .gtk-image {
+  padding: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.gtk-windowcontrols > .gtk-button > .gtk-image > svg {
+  width: 20px;
+  height: 20px;
+}
+
 .alto-dialog-content {
   padding: 12px 18px 24px;
 }
@@ -84,6 +98,7 @@ body,
 .alto-progress.checking > .gtk-trough > .gtk-progress {
   width: 35% !important;
   transition: none;
+  will-change: transform;
   animation: alto-progress-pulse 1.2s ease-in-out infinite;
 }
 

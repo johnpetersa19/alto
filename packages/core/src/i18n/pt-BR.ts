@@ -18,10 +18,14 @@ export const ptBR: Messages = {
   // Time
   'time.justNow': 'agora mesmo',
   'time.lastChecked': 'Última verificação {time}',
+  'time.lessThanMinute': 'menos de 1 min',
 
   // Folder / sync status
   'status.checking': 'Verificando alterações…',
   'status.checkingDetail': 'Analisando arquivos locais e remotos…',
+  'status.checkingLocalDone': 'Local pronto ({count} itens). Aguardando servidor…',
+  'status.checkingRemoteDone': 'Servidor pronto ({count} itens). Analisando arquivos locais…',
+  'status.checkingComparing': 'Comparando {count} itens…',
   'status.syncing': 'Sincronizando…',
   'status.syncingItems': 'Sincronizando {count} itens…',
   'status.offline': 'Não foi possível conectar ao servidor. Tentando novamente…',
@@ -49,6 +53,11 @@ export const ptBR: Messages = {
   // Progress
   'progress.bytes': '{done} de {total}',
   'progress.bytesWithSpeed': '{done} de {total} · {speed}/s',
+  'progress.bytesWithEta': '{done} de {total} · {eta}',
+  'progress.bytesWithSpeedEta': '{done} de {total} · {speed}/s · {eta}',
+  'progress.eta': '{time} restantes',
+  'progress.etaWithClock': '{time} restantes (~{finish})',
+  'progress.started': 'Início {time}',
   'progress.count.one': '{done} de {total} item',
   'progress.count.many': '{done} de {total} itens',
 
